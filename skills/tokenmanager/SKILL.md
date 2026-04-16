@@ -11,7 +11,8 @@ description: >
   generic token data management. Also triggers when working with files that contain
   tokenmanager imports or when the user mentions "token manager" in the context of
   a Go project.
-user-invocable: false
+user-invocable: true
+disable-model-invocation: true
 ---
 
 # TokenManager — Go Token Management Package
