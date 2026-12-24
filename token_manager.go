@@ -42,15 +42,19 @@ func New[TAdditionalData any](store ITokenStore, secretKey string, tokenDuration
 // createSignedToken generates a random payload and computes its HMAC-SHA256 signature.
 func (tm *Manager[TAdditionalData]) createSignedToken() (payload string, signedToken string, err error) { //nolint:nonamedreturns
 	randomBytes := make([]byte, 64)
-	if _, err = rand.Read(randomBytes); err != nil {
+
+	_, err = rand.Read(randomBytes)
+	if err != nil {
 		return "", "", err
 	}
+
 	payload = hex.EncodeToString(randomBytes)
 	mac := hmac.New(sha256.New, tm.secretKey)
 	mac.Write(randomBytes)
 	signature := mac.Sum(nil)
 	signatureHex := hex.EncodeToString(signature)
 	signedToken = fmt.Sprintf("%s.%s", payload, signatureHex)
+
 	return payload, signedToken, nil
 }
 
@@ -66,6 +70,7 @@ func (tm *Manager[TAdditionalData]) CreateToken(
 	if err != nil {
 		return "", Data[TAdditionalData]{}, err
 	}
+
 	now := time.Now().UTC()
 	td := Data[TAdditionalData]{
 		UserID:         userID,
@@ -74,14 +79,17 @@ func (tm *Manager[TAdditionalData]) CreateToken(
 		TokenType:      tokenType,
 		AdditionalData: additionalData,
 	}
+
 	data, err := json.Marshal(td)
 	if err != nil {
 		return "", Data[TAdditionalData]{}, err
 	}
 	// Use the payload as the key.
-	if err := tm.store.Set(ctx, getKey(payload), data, tm.tokenDuration); err != nil {
+	err = tm.store.Set(ctx, getKey(payload), data, tm.tokenDuration)
+	if err != nil {
 		return "", Data[TAdditionalData]{}, err
 	}
+
 	return signedToken, td, nil
 }
 
@@ -91,10 +99,12 @@ func (tm *Manager[TAdditionalData]) verifyAndExtractPayload(signedToken string) 
 	if signedToken == "" {
 		return "", errors.New("token cannot be empty")
 	}
+
 	parts := strings.Split(signedToken, ".")
 	if len(parts) != 2 {
 		return "", errors.New("invalid token format")
 	}
+
 	payloadHex := parts[0]
 	providedSigHex := parts[1]
 
@@ -102,13 +112,16 @@ func (tm *Manager[TAdditionalData]) verifyAndExtractPayload(signedToken string) 
 	if err != nil {
 		return "", fmt.Errorf("invalid token payload: %w", err)
 	}
+
 	mac := hmac.New(sha256.New, tm.secretKey)
 	mac.Write(payloadBytes)
 	expectedSig := mac.Sum(nil)
+
 	expectedSigHex := hex.EncodeToString(expectedSig)
 	if !hmac.Equal([]byte(providedSigHex), []byte(expectedSigHex)) {
 		return "", errors.New("invalid token signature")
 	}
+
 	return payloadHex, nil
 }
 
@@ -119,20 +132,27 @@ func (tm *Manager[TAdditionalData]) ValidateToken(ctx context.Context, signedTok
 	if err != nil {
 		return nil, false
 	}
+
 	data, err := tm.store.Get(ctx, getKey(payloadHex))
 	if err != nil {
 		return nil, false
 	}
+
 	var td Data[TAdditionalData]
-	if err = json.Unmarshal(data, &td); err != nil {
+
+	err = json.Unmarshal(data, &td)
+	if err != nil {
 		return nil, false
 	}
+
 	if td.TokenType != expectedType {
 		return nil, false
 	}
+
 	if time.Now().UTC().After(td.Expiry) {
 		return nil, false
 	}
+
 	return &td, true
 }
 
@@ -142,6 +162,7 @@ func (tm *Manager[TAdditionalData]) RevokeToken(ctx context.Context, signedToken
 	if err != nil {
 		return err
 	}
+
 	return tm.store.Delete(ctx, getKey(payloadHex))
 }
 
@@ -162,8 +183,11 @@ func (tm *Manager[TAdditionalData]) UpdateAdditionalData(
 	if err != nil {
 		return err
 	}
+
 	var td Data[TAdditionalData]
-	if err = json.Unmarshal(data, &td); err != nil {
+
+	err = json.Unmarshal(data, &td)
+	if err != nil {
 		return err
 	}
 
@@ -174,6 +198,7 @@ func (tm *Manager[TAdditionalData]) UpdateAdditionalData(
 
 	// Update the additional data.
 	td.AdditionalData = newAdditionalData
+
 	data, err = json.Marshal(td)
 	if err != nil {
 		return err

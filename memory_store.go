@@ -37,12 +37,15 @@ func NewMemoryTokenStore(cleanupInterval ...time.Duration) *MemoryTokenStore {
 	if len(cleanupInterval) > 0 && cleanupInterval[0] > 0 {
 		interval = cleanupInterval[0]
 	}
+
 	mts := &MemoryTokenStore{
+		mu:              sync.RWMutex{},
 		store:           make(map[string]memoryItem),
 		done:            make(chan struct{}),
 		cleanupInterval: interval,
 	}
 	go mts.cleanupLoop()
+
 	return mts
 }
 
@@ -55,10 +58,12 @@ func (mts *MemoryTokenStore) Close() {
 func (mts *MemoryTokenStore) Set(_ context.Context, key []byte, value []byte, duration time.Duration) error {
 	mts.mu.Lock()
 	defer mts.mu.Unlock()
+
 	mts.store[string(key)] = memoryItem{
 		value:     value,
 		expiresAt: time.Now().Add(duration),
 	}
+
 	return nil
 }
 
@@ -67,15 +72,20 @@ func (mts *MemoryTokenStore) Get(ctx context.Context, key []byte) ([]byte, error
 	mts.mu.RLock()
 	item, exists := mts.store[string(key)]
 	mts.mu.RUnlock()
+
 	if !exists {
 		return nil, ErrKeyNotFound
 	}
+
 	if time.Now().After(item.expiresAt) {
-		if err := mts.Delete(ctx, key); err != nil {
+		err := mts.Delete(ctx, key)
+		if err != nil {
 			return nil, err
 		}
+
 		return nil, ErrKeyExpired
 	}
+
 	return item.value, nil
 }
 
@@ -83,7 +93,9 @@ func (mts *MemoryTokenStore) Get(ctx context.Context, key []byte) ([]byte, error
 func (mts *MemoryTokenStore) Delete(_ context.Context, key []byte) error {
 	mts.mu.Lock()
 	defer mts.mu.Unlock()
+
 	delete(mts.store, string(key))
+
 	return nil
 }
 
@@ -91,17 +103,22 @@ func (mts *MemoryTokenStore) Delete(_ context.Context, key []byte) error {
 func (mts *MemoryTokenStore) Keys(_ context.Context, prefix []byte) ([]string, error) {
 	mts.mu.RLock()
 	defer mts.mu.RUnlock()
+
 	var keys []string
+
 	pfx := string(prefix)
 	now := time.Now()
+
 	for k, item := range mts.store {
 		if strings.HasPrefix(k, pfx) {
 			if now.After(item.expiresAt) {
 				continue
 			}
+
 			keys = append(keys, k)
 		}
 	}
+
 	return keys, nil
 }
 
@@ -110,17 +127,21 @@ func (mts *MemoryTokenStore) Keys(_ context.Context, prefix []byte) ([]string, e
 func (mts *MemoryTokenStore) KeysAndValues(_ context.Context, prefix []byte) (map[string][]byte, error) {
 	mts.mu.RLock()
 	defer mts.mu.RUnlock()
+
 	result := make(map[string][]byte)
 	pfx := string(prefix)
 	now := time.Now()
+
 	for k, item := range mts.store {
 		if strings.HasPrefix(k, pfx) {
 			if now.After(item.expiresAt) {
 				continue
 			}
+
 			result[k] = item.value
 		}
 	}
+
 	return result, nil
 }
 
@@ -130,6 +151,7 @@ func (mts *MemoryTokenStore) GetFromJSON(ctx context.Context, key []byte, dst an
 	if err != nil {
 		return err
 	}
+
 	return json.Unmarshal(data, dst)
 }
 
@@ -139,6 +161,7 @@ func (mts *MemoryTokenStore) SetJSON(ctx context.Context, key []byte, value any,
 	if err != nil {
 		return err
 	}
+
 	return mts.Set(ctx, key, data, expiration)
 }
 
@@ -147,16 +170,21 @@ func (mts *MemoryTokenStore) Exists(ctx context.Context, key []byte) (bool, erro
 	mts.mu.RLock()
 	item, exists := mts.store[string(key)]
 	mts.mu.RUnlock()
+
 	if !exists {
 		return false, nil
 	}
+
 	if time.Now().After(item.expiresAt) {
 		// Если ключ просрочен, удаляем его и возвращаем false.
-		if err := mts.Delete(ctx, key); err != nil {
+		err := mts.Delete(ctx, key)
+		if err != nil {
 			return false, err
 		}
+
 		return false, nil
 	}
+
 	return true, nil
 }
 
@@ -164,10 +192,12 @@ func (mts *MemoryTokenStore) Exists(ctx context.Context, key []byte) (bool, erro
 func (mts *MemoryTokenStore) cleanupLoop() {
 	ticker := time.NewTicker(mts.cleanupInterval)
 	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ticker.C:
 			now := time.Now()
+
 			mts.mu.Lock()
 			for k, item := range mts.store {
 				if now.After(item.expiresAt) {

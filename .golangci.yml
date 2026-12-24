@@ -12,6 +12,7 @@ linters:
     - exhaustruct
     - gochecknoglobals
     - godox
+    - gomodguard # Replaced by gomodguard_v2, enabled by the all preset.
     - mnd
     - nlreturn
     - recvcheck
