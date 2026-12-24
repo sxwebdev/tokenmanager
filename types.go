@@ -27,6 +27,7 @@ func (t TokenType) IsValid() bool {
 	case AccessTokenType, RefreshTokenType:
 		return true
 	}
+
 	return false
 }
 
